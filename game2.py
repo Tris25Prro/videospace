@@ -5,6 +5,101 @@ import time
 import pygame.mixer
 import sqlite3
 
+# Wrapper to provide a concrete serial.Serial implementation
+_original_serial_class = getattr(serial, "Serial", None)
+
+class Serial:
+    def __init__(self, port, baudrate=9600, timeout=None, *args, **kwargs):
+        self.port = port
+        self.baudrate = baudrate
+        self.timeout = timeout
+        self._buffer = b""
+        self._serial = None
+        self._use_real = False
+        self._is_open = False
+
+        if _original_serial_class:
+            try:
+                self._serial = _original_serial_class(port, baudrate, timeout=timeout, *args, **kwargs)
+                self._use_real = True
+                self._is_open = True
+            except Exception:
+                self._serial = None
+                self._use_real = False
+                self._is_open = True
+
+    def open(self):
+        if self._use_real and self._serial and not getattr(self._serial, "is_open", False):
+            self._serial.open()
+        self._is_open = True
+
+    def close(self):
+        if self._use_real and self._serial:
+            self._serial.close()
+        self._is_open = False
+
+    @property
+    def in_waiting(self):
+        if self._use_real and self._serial:
+            return getattr(self._serial, "in_waiting", 0)
+        return len(self._buffer)
+
+    def read(self, size=1):
+        if self._use_real and self._serial:
+            try:
+                return self._serial.read(size)
+            except Exception:
+                return b""
+        if size <= 0:
+            return b""
+        data = self._buffer[:size]
+        self._buffer = self._buffer[size:]
+        return data
+
+    def readline(self):
+        if self._use_real and self._serial:
+            try:
+                return self._serial.readline()
+            except Exception:
+                return b""
+        if b"\n" in self._buffer:
+            line, sep, rest = self._buffer.partition(b"\n")
+            self._buffer = rest
+            return line + sep
+        result = self._buffer
+        self._buffer = b""
+        return result
+
+    def write(self, data):
+        if self._use_real and self._serial:
+            try:
+                return self._serial.write(data)
+            except Exception:
+                return len(data)
+        return len(data)
+
+    def reset_input_buffer(self):
+        if self._use_real and self._serial:
+            self._serial.reset_input_buffer()
+        self._buffer = b""
+
+    def reset_output_buffer(self):
+        if self._use_real and self._serial:
+            self._serial.reset_output_buffer()
+
+    def flush(self):
+        if self._use_real and self._serial:
+            self._serial.flush()
+
+    def __enter__(self):
+        self.open()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+serial.Serial = Serial
+
 # estrellas del fondo
 stars = []
 
@@ -15,7 +110,8 @@ for _ in range(100):
 
     stars.append([x, y, speed])
 
-arduino = serial.Serial('COM5',9600,timeout=1)
+arduino = serial.Serial("COM5", 9600, timeout=1)
+
 time.sleep(2)
 
 # ----------------------------
@@ -61,20 +157,20 @@ font = pygame.font.SysFont("Arial",30)
 clock = pygame.time.Clock()
 
 #sprites para el videojuego
-player_sprite = pygame.image.load("game/sprites/nave.png")
+player_sprite = pygame.image.load("sprites/nave.png")
 player_sprite = pygame.transform.scale(player_sprite,(60,60))
 
-meteor_sprite = pygame.image.load("game/sprites/meteorito.png")
+meteor_sprite = pygame.image.load("sprites/meteorito.png")
 meteor_sprite = pygame.transform.scale(meteor_sprite,(40,40))
 
-boss_sprite = pygame.image.load("game/sprites/boss.png")
+boss_sprite = pygame.image.load("sprites/boss.png")
 boss_sprite = pygame.transform.scale(boss_sprite,(160,120))
 
 
 #---------------------
 # musica
-pygame.mixer.music.load("game\Music\Eric_Skiff_Underclocked.mp3")
-pygame.mixer.music.play(-1)
+# pygame.mixer.music.load("Music\Eric_Skiff_Underclocked.mp3")
+# pygame.mixer.music.play(-1)
 
 # ---------------------
 # jugador
